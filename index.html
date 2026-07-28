@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL 格式化与美化工具</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text: #1f2328;
+    --text-muted: #6b7280;
+    --text-faint: #9ca3af;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+    --radius: 10px;
+
+    /* SQL 语法配色 */
+    --c-keyword: #7c3aed;
+    --c-string: #0a7a4f;
+    --c-number: #1d6feb;
+    --c-comment: #9ca3af;
+    --c-identifier: #b5530a;
+    --c-operator: #6b7280;
+    --c-punct: #9ca3af;
+  }
+  html.dark {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --border-strong: #484f58;
+    --text: #e6edf3;
+    --text-muted: #9198a1;
+    --text-faint: #6e7681;
+    --accent: #58a6ff;
+    --accent-hover: #79b8ff;
+    --accent-soft: #1a2332;
+    --danger: #f87171;
+    --danger-soft: #2a1a1c;
+    --shadow: 0 1px 3px rgba(0,0,0,.4);
+
+    --c-keyword: #d2a8ff;
+    --c-string: #7ee787;
+    --c-number: #79c0ff;
+    --c-comment: #8b949e;
+    --c-identifier: #ffa657;
+    --c-operator: #9198a1;
+    --c-punct: #8b949e;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; }
+  .logo .mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    color: #fff; font-size: 11px; font-weight: 700; line-height: 1;
+  }
+  .logo .sub { font-size: 12px; color: var(--text-muted); font-weight: 400; }
+  .spacer { flex: 1; }
+
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel);
+    color: var(--text-muted); cursor: pointer;
+    display: grid; place-items: center; transition: all .15s;
+  }
+  .icon-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  header .icon-btn { border: none; background: transparent; }
+  header .icon-btn:hover { background: var(--bg); border-color: transparent; }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    font-size: 13px; cursor: pointer; transition: all .15s; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn svg { width: 15px; height: 15px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.ghost { border-color: transparent; color: var(--text-muted); }
+  .btn.ghost:hover { background: var(--bg); color: var(--text); }
+  .divider { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+  .seg {
+    display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  .seg button {
+    height: 34px; padding: 0 11px; border: 0; background: var(--panel);
+    color: var(--text-muted); font-size: 12.5px; cursor: pointer;
+    border-right: 1px solid var(--border); transition: all .15s;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { background: var(--bg); color: var(--text); }
+  .seg button.active { background: var(--accent-soft); color: var(--accent); }
+
+  .toolbar-label {
+    font-size: 12px; color: var(--text-muted); margin-right: 4px; white-space: nowrap;
+  }
+  .hint {
+    font-size: 12px; color: var(--text-faint); white-space: nowrap;
+  }
+
+  /* ---------- Main editor ---------- */
+  main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-right: 1px solid var(--border);
+  }
+  .pane:last-child { border-right: 0; }
+  .pane-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px; background: var(--panel);
+    border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-muted);
+  }
+  .pane-head b { color: var(--text); font-weight: 600; }
+  .pane-body {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    background: var(--panel);
+  }
+  textarea, pre {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    margin: 0; padding: 14px 16px;
+    border: 0; outline: none; resize: none;
+    font-family: "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 1.7;
+    background: transparent; color: var(--text);
+    white-space: pre; overflow: auto;
+  }
+  textarea::placeholder { color: var(--text-faint); }
+  pre { pointer-events: auto; }
+
+  /* 语法着色 */
+  .tok-keyword { color: var(--c-keyword); font-weight: 600; }
+  .tok-string { color: var(--c-string); }
+  .tok-number { color: var(--c-number); }
+  .tok-comment { color: var(--c-comment); font-style: italic; }
+  .tok-identifier { color: var(--c-identifier); }
+  .tok-operator { color: var(--c-operator); }
+  .tok-punct { color: var(--c-punct); }
+
+  /* ---------- Footer stats ---------- */
+  footer {
+    display: flex; align-items: center; gap: 14px;
+    padding: 8px 20px; background: var(--panel);
+    border-top: 1px solid var(--border); flex-shrink: 0;
+    font-size: 12px; color: var(--text-muted);
+  }
+  footer b { color: var(--text); font-weight: 600; }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--text); color: var(--panel);
+    padding: 9px 16px; border-radius: 8px; font-size: 13px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.2);
+    opacity: 0; pointer-events: none; transition: all .22s;
+    z-index: 200; display: flex; align-items: center; gap: 7px;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast svg { width: 15px; height: 15px; }
+
+  .hidden { display: none !important; }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 2px solid var(--bg); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+
+  @media (max-width: 860px) {
+    main { flex-direction: column; }
+    .pane { border-right: 0; border-bottom: 1px solid var(--border); }
+    .pane:last-child { border-bottom: 0; }
+    .toolbar-label { display: none; }
+  }
+  @media (max-width: 640px) {
+    header { padding: 12px 14px; }
+    .toolbar { padding: 8px 12px; gap: 6px; }
+    .logo .sub { display: none; }
+    .btn { height: 32px; padding: 0 10px; font-size: 12.5px; }
+    footer { padding: 8px 12px; gap: 10px; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="mark">SQL</div>
+    <div>
+      SQL 格式化与美化工具
+      <div class="sub">规则排版 · 语法着色 · 压缩 · 多方言</div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <a class="icon-btn" href="https://github.com/wangruofeng/sql-formatter" target="_blank" rel="noopener noreferrer" title="查看 GitHub 源码" aria-label="GitHub 源码仓库">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.37.5 0 5.78 0 12.292c0 5.211 3.438 9.63 8.205 11.188.6.111.82-.254.82-.567 0-.28-.01-1.022-.015-2.005-3.338.711-4.042-1.582-4.042-1.582-.546-1.361-1.335-1.725-1.335-1.725-1.087-.731.084-.716.084-.716 1.205.082 1.838 1.215 1.838 1.215 1.07 1.803 2.809 1.282 3.495.981.108-.763.417-1.282.76-1.577-2.665-.295-5.466-1.309-5.466-5.827 0-1.287.465-2.339 1.235-3.164-.135-.297-.54-1.498.105-3.121 0 0 1.005-.316 3.3 1.209.96-.262 1.98-.392 3-.397 1.02.005 2.04.135 3 .397 2.28-1.525 3.285-1.209 3.285-1.209.645 1.623.24 2.824.12 3.121.765.825 1.23 1.877 1.23 3.164 0 4.53-2.805 5.527-5.475 5.817.42.354.81 1.077.81 2.182 0 1.578-.015 2.846-.015 3.229 0 .309.21.678.825.562C20.565 21.917 24 17.495 24 12.292 24 5.78 18.627.5 12 .5z"/></svg>
+  </a>
+  <button class="icon-btn" id="themeBtn" title="切换深浅色"></button>
+</header>
+
+<div class="toolbar">
+  <button class="btn ghost" id="sampleBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="15" x2="11" y2="15"/></svg>
+    示例
+  </button>
+  <button class="btn" id="copyBtn" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+    复制结果
+  </button>
+  <button class="btn" id="downloadBtn" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    下载 .sql
+  </button>
+  <button class="btn ghost" id="clearBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+    清空
+  </button>
+
+  <div class="divider"></div>
+
+  <span class="toolbar-label">模式</span>
+  <div class="seg" id="modeSeg">
+    <button data-mode="format" class="active">格式化</button>
+    <button data-mode="compress">压缩</button>
+  </div>
+
+  <span class="toolbar-label">关键字</span>
+  <div class="seg" id="caseSeg">
+    <button data-case="upper" class="active">大写</button>
+    <button data-case="lower">小写</button>
+    <button data-case="keep">保持</button>
+  </div>
+
+  <span class="toolbar-label">逗号</span>
+  <div class="seg" id="commaSeg">
+    <button data-comma="on" class="active">换行</button>
+    <button data-comma="off">不换</button>
+  </div>
+
+  <span class="toolbar-label">方言</span>
+  <div class="seg" id="dialectSeg">
+    <button data-dialect="generic" class="active">通用</button>
+    <button data-dialect="mysql">MySQL</button>
+    <button data-dialect="postgresql">PostgreSQL</button>
+  </div>
+
+  <div class="spacer"></div>
+  <span class="hint" id="dialectHint">通用 SQL，标识符可用双引号或反引号</span>
+</div>
+
+<main>
+  <div class="pane">
+    <div class="pane-head">
+      <b>输入</b>
+      <span>在此粘贴或输入 SQL</span>
+    </div>
+    <div class="pane-body">
+      <textarea id="input" spellcheck="false" placeholder="在此输入 SQL…"></textarea>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="pane-head">
+      <b>输出</b>
+      <span>只读 · 实时预览</span>
+    </div>
+    <div class="pane-body">
+      <pre id="output" aria-readonly="true"><code id="outputCode"></code></pre>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>输入 <b id="inLines">0</b> 行 · <b id="inChars">0</b> 字符</span>
+  <span>输出 <b id="outLines">0</b> 行 · <b id="outChars">0</b> 字符</span>
+</footer>
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================
+   SQL 格式化与美化工具
+   - 手写 tokenizer + 规则排版（非完整 parser）
+   - 主关键字换行、AND/OR 缩进、括号子查询缩进
+   - 字符串 / 注释保护、关键字大小写、压缩模式
+   - 语法着色、复制、下载、示例
+   ========================================================= */
+
+// ---------- 关键字集合 ----------
+const MAIN_KEYWORDS = new Set([
+  'SELECT', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY',
+  'LIMIT', 'OFFSET', 'INSERT INTO', 'VALUES', 'UPDATE', 'SET',
+  'DELETE FROM', 'CREATE TABLE',
+  'LEFT JOIN', 'RIGHT JOIN', 'INNER JOIN', 'JOIN', 'ON',
+  'UNION', 'UNION ALL'
+]);
+
+const BASE_KEYWORDS = new Set([
+  ...MAIN_KEYWORDS,
+  'AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'AS', 'LIKE', 'BETWEEN', 'EXISTS',
+  'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'DISTINCT', 'ALL', 'ASC', 'DESC',
+  'TRUE', 'FALSE',
+  'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'COALESCE', 'IFNULL', 'ISNULL',
+  'CAST', 'CONVERT', 'UPPER', 'LOWER', 'TRIM', 'LENGTH', 'SUBSTRING',
+  'REPLACE', 'ROUND', 'FLOOR', 'CEIL', 'CEILING', 'ABS',
+  'NOW', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP',
+  'DATE', 'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND'
+]);
+
+const MYSQL_KEYWORDS = new Set([
+  ...BASE_KEYWORDS,
+  'LIMIT', 'OFFSET', 'AUTO_INCREMENT', 'ENGINE', 'CHARSET', 'COLLATE',
+  'UNSIGNED', 'ZEROFILL', 'IF', 'IFNULL', 'GROUP_CONCAT', 'FIND_IN_SET'
+]);
+
+const PG_KEYWORDS = new Set([
+  ...BASE_KEYWORDS,
+  'LIMIT', 'OFFSET', 'RETURNING', 'ILIKE', 'SIMILAR', 'TO',
+  'SERIAL', 'BIGSERIAL', 'UUID', 'TEXT', 'VARCHAR',
+  'STRING_AGG', 'ARRAY_AGG', 'JSONB', 'JSON', 'CTE'
+]);
+
+const FUNCTION_KEYWORDS = new Set([
+  'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'COALESCE', 'IFNULL', 'ISNULL',
+  'CAST', 'CONVERT', 'UPPER', 'LOWER', 'TRIM', 'LENGTH', 'SUBSTRING',
+  'REPLACE', 'ROUND', 'FLOOR', 'CEIL', 'CEILING', 'ABS',
+  'NOW', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP',
+  'DATE', 'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND',
+  'GROUP_CONCAT', 'FIND_IN_SET', 'STRING_AGG', 'ARRAY_AGG'
+]);
+
+function getKeywordSet(dialect) {
+  if (dialect === 'mysql') return MYSQL_KEYWORDS;
+  if (dialect === 'postgresql') return PG_KEYWORDS;
+  return BASE_KEYWORDS;
+}
+
+const MULTI_PREFIXES = ['GROUP', 'ORDER', 'INSERT', 'DELETE', 'CREATE', 'LEFT', 'RIGHT', 'INNER', 'UNION'];
+
+// ---------- Tokenizer ----------
+function tokenize(sql, dialect) {
+  const keywords = getKeywordSet(dialect);
+  const tokens = [];
+  let i = 0;
+  const len = sql.length;
+
+  function add(type, text, protectedToken) {
+    tokens.push({ type, text, upper: text.toUpperCase(), protected: !!protectedToken });
+  }
+
+  while (i < len) {
+    const ch = sql[i];
+
+    // 空白字符
+    if (/\s/.test(ch)) {
+      const start = i;
+      while (i < len && /\s/.test(sql[i])) i++;
+      add('WHITESPACE', sql.slice(start, i));
+      continue;
+    }
+
+    // 行注释 --
+    if (ch === '-' && sql[i + 1] === '-') {
+      const start = i;
+      i += 2;
+      while (i < len && sql[i] !== '\n') i++;
+      add('COMMENT', sql.slice(start, i), true);
+      continue;
+    }
+
+    // 块注释 /* */
+    if (ch === '/' && sql[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < len && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      if (i < len) i += 2;
+      add('COMMENT', sql.slice(start, i), true);
+      continue;
+    }
+
+    // 字符串字面量：' " `
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      const start = i;
+      i++;
+      while (i < len) {
+        if (sql[i] === '\\') { i += 2; continue; }
+        if (sql[i] === quote) { i++; break; }
+        i++;
+      }
+      add('STRING', sql.slice(start, i), true);
+      continue;
+    }
+
+    // 数字
+    if (/\d/.test(ch) || (ch === '.' && /\d/.test(sql[i + 1]))) {
+      const start = i;
+      while (i < len && /[\d.eE+-]/.test(sql[i])) i++;
+      add('NUMBER', sql.slice(start, i));
+      continue;
+    }
+
+    // 标识符 / 关键字（含 SQL Server [id] 与 MySQL `id`，但 ` 已在字符串处处理，这里处理方括号）
+    if (/[a-zA-Z_]/.test(ch) || (ch === '[' && dialect === 'sqlserver')) {
+      const start = i;
+      if (ch === '[') {
+        i++;
+        while (i < len && sql[i] !== ']') i++;
+        if (i < len) i++;
+        add('IDENTIFIER', sql.slice(start, i));
+      } else {
+        while (i < len && /[a-zA-Z0-9_$]/.test(sql[i])) i++;
+        let word = sql.slice(start, i);
+        let upper = word.toUpperCase();
+
+        // 尝试匹配多词关键字：GROUP BY / ORDER BY / INSERT INTO / DELETE FROM / CREATE TABLE / LEFT JOIN / RIGHT JOIN / INNER JOIN / UNION ALL
+        if (MULTI_PREFIXES.includes(upper)) {
+          let j = i;
+          while (j < len && /\s/.test(sql[j])) j++;
+          const w2start = j;
+          while (j < len && /[a-zA-Z0-9_$]/.test(sql[j])) j++;
+          const w2 = sql.slice(w2start, j).toUpperCase();
+          const combo = upper + ' ' + w2;
+          if (MAIN_KEYWORDS.has(combo)) {
+            i = j;
+            word = sql.slice(start, i);
+            upper = combo;
+          }
+        }
+
+        if (MAIN_KEYWORDS.has(upper) || keywords.has(upper)) {
+          add('KEYWORD', word);
+        } else {
+          add('IDENTIFIER', word);
+        }
+      }
+      continue;
+    }
+
+    // 多字符运算符
+    if (/^([<>!=]=|\|\||<<|>>|::)/.test(sql.slice(i, i + 2))) {
+      add('OPERATOR', sql.slice(i, i + 2));
+      i += 2;
+      continue;
+    }
+
+    // 单字符标点 / 运算符
+    if (/[+\-*/=<>!&|^%~]/.test(ch)) {
+      add('OPERATOR', ch);
+    } else {
+      add('PUNCT', ch);
+    }
+    i++;
+  }
+
+  return tokens;
+}
+
+// ---------- 格式化核心 ----------
+function formatSql(tokens, options) {
+  if (options.compress) return compressTokens(tokens, options);
+
+  const keywordCase = options.keywordCase || 'upper';
+  const commaNewline = options.commaNewline !== false;
+  const lines = [];
+  let lineTokens = [];
+  let lineIndent = 0;
+  let hasPendingLine = false; // 标记已用 startLine 起好新行但尚未写入 token
+  let baseIndent = 0;
+  let parenStack = [];
+  let inSelect = false;
+  let selectItemIndent = 0;
+  let inWhereOn = false;
+  let whereOnBaseIndent = 0;
+  let whereOnStack = []; // 嵌套 WHERE/ON 的缩进栈
+
+  function flushLine() {
+    if (lineTokens.length === 0) { hasPendingLine = false; return; }
+    lines.push(' '.repeat(lineIndent) + lineTokens.join(' '));
+    lineTokens = [];
+    lineIndent = 0;
+    hasPendingLine = false;
+  }
+
+  function startLine(indent) {
+    flushLine();
+    lineIndent = indent;
+    hasPendingLine = true;
+  }
+
+  function addText(text) {
+    lineTokens.push(text);
+  }
+
+  function displayKeyword(tok) {
+    if (keywordCase === 'upper') return tok.upper;
+    if (keywordCase === 'lower') return tok.upper.toLowerCase();
+    return tok.text;
+  }
+
+  function displayToken(tok) {
+    if (tok.type === 'KEYWORD') return displayKeyword(tok);
+    return tok.text;
+  }
+
+  function enterWhereOn(indent) {
+    whereOnStack.push(whereOnBaseIndent);
+    inWhereOn = true;
+    whereOnBaseIndent = indent;
+  }
+
+  function exitWhereOn() {
+    if (whereOnStack.length > 0) {
+      whereOnBaseIndent = whereOnStack.pop();
+    } else {
+      inWhereOn = false;
+      whereOnBaseIndent = 0;
+    }
+  }
+
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx];
+
+    if (tok.type === 'WHITESPACE') continue;
+
+    if (tok.type === 'COMMENT') {
+      if (lineTokens.length === 0) startLine(baseIndent);
+      addText(tok.text);
+      continue;
+    }
+
+    const upper = tok.upper;
+    const text = displayToken(tok);
+    const isMain = tok.type === 'KEYWORD' && MAIN_KEYWORDS.has(upper);
+    const isAndOr = tok.type === 'KEYWORD' && (upper === 'AND' || upper === 'OR');
+    const isComma = tok.text === ',';
+    const isLparen = tok.text === '(';
+    const isRparen = tok.text === ')';
+    const isSemi = tok.text === ';';
+
+    if (isSemi) {
+      if (lineTokens.length > 0) {
+        lineTokens[lineTokens.length - 1] += text;
+      } else {
+        addText(text);
+      }
+      flushLine();
+      baseIndent = 0;
+      inSelect = false;
+      inWhereOn = false;
+      whereOnStack = [];
+      parenStack = [];
+      lines.push(''); // 多条语句之间空一行
+      continue;
+    }
+
+    if (isMain) {
+      startLine(baseIndent);
+      addText(text);
+      if (upper === 'SELECT') {
+        inSelect = true;
+        selectItemIndent = baseIndent + 4;
+      } else {
+        inSelect = false;
+      }
+      if (upper === 'WHERE' || upper === 'ON') {
+        enterWhereOn(baseIndent);
+      } else if (inWhereOn) {
+        // 其他主关键字（FROM、GROUP BY、ORDER BY 等）结束当前 WHERE/ON 上下文
+        exitWhereOn();
+      }
+      continue;
+    }
+
+    if (isAndOr && inWhereOn) {
+      startLine(whereOnBaseIndent + 4);
+      addText(text);
+      continue;
+    }
+
+    if (isComma) {
+      if (lineTokens.length > 0) {
+        lineTokens[lineTokens.length - 1] += text;
+      } else {
+        addText(text);
+      }
+      if (inSelect && commaNewline) {
+        startLine(selectItemIndent);
+      }
+      continue;
+    }
+
+    // 点号 / PostgreSQL 类型转换符紧靠前一个 token，不额外加空格
+    if (tok.text === '.' || tok.text === '::') {
+      if (lineTokens.length > 0) {
+        lineTokens[lineTokens.length - 1] += text;
+      } else {
+        addText(text);
+      }
+      continue;
+    }
+
+    if (isLparen) {
+      const prev = tokens[idx - 1];
+      const isFuncCall = prev && (
+        prev.type === 'IDENTIFIER' ||
+        (prev.type === 'KEYWORD' && FUNCTION_KEYWORDS.has(prev.upper) && !MAIN_KEYWORDS.has(prev.upper))
+      );
+      if (isFuncCall) {
+        addText(text);
+      } else {
+        addText(text);
+        parenStack.push(baseIndent);  // 先保存旧缩进
+        baseIndent += 4;
+        startLine(baseIndent);
+      }
+      continue;
+    }
+
+    if (isRparen) {
+      const oldIndent = baseIndent;
+      if (parenStack.length > 0) {
+        baseIndent = parenStack.pop();
+      } else {
+        baseIndent = Math.max(0, baseIndent - 4);
+      }
+      // 若 WHERE/ON 是在该括号内进入的，则退出该层上下文
+      if (inWhereOn && whereOnBaseIndent >= oldIndent) {
+        exitWhereOn();
+      }
+      startLine(baseIndent);
+      addText(text);
+      continue;
+    }
+
+    // 普通 token：若当前行空且未预先起行，则按当前缩进起新行
+    if (lineTokens.length === 0 && !hasPendingLine) {
+      startLine(baseIndent);
+    }
+    addText(text);
+  }
+
+  flushLine();
+  return lines.join('\n').replace(/\n+$/, '');
+}
+
+// ---------- 压缩模式 ----------
+function compressTokens(tokens, options) {
+  const keywordCase = options.keywordCase || 'upper';
+  const parts = [];
+  let prev = null;
+
+  for (const tok of tokens) {
+    if (tok.type === 'WHITESPACE') continue;
+
+    let text = tok.type === 'KEYWORD' ? displayKeyword(tok, keywordCase) : tok.text;
+
+    if (parts.length === 0) {
+      parts.push(text);
+    } else {
+      const prevText = parts[parts.length - 1];
+      const noSpace = (
+        text === ',' || text === ')' ||
+        prevText === '(' ||
+        (tok.type === 'OPERATOR' && prevText === '(')
+      );
+      parts.push(noSpace ? '' : ' ');
+      parts.push(text);
+    }
+  }
+
+  let flat = parts.join('');
+  // 按语句拆成单行
+  const statements = flat.split(';').map(s => s.trim()).filter(Boolean);
+  let result = statements.join(';\n');
+  if (flat.endsWith(';')) result += ';';
+  return result;
+}
+
+function displayKeyword(tok, keywordCase) {
+  if (keywordCase === 'upper') return tok.upper;
+  if (keywordCase === 'lower') return tok.upper.toLowerCase();
+  return tok.text;
+}
+
+// ---------- 语法着色渲染 ----------
+function renderColored(tokens, options) {
+  const keywordCase = options.keywordCase || 'upper';
+  const frag = document.createDocumentFragment();
+
+  for (const tok of tokens) {
+    if (tok.type === 'WHITESPACE') {
+      const node = document.createTextNode(tok.text);
+      frag.appendChild(node);
+      continue;
+    }
+
+    const span = document.createElement('span');
+    let cls = '';
+    let text = tok.text;
+
+    if (tok.type === 'KEYWORD') {
+      cls = 'tok-keyword';
+      text = displayKeyword(tok, keywordCase);
+    } else if (tok.type === 'STRING') {
+      cls = 'tok-string';
+    } else if (tok.type === 'NUMBER') {
+      cls = 'tok-number';
+    } else if (tok.type === 'COMMENT') {
+      cls = 'tok-comment';
+    } else if (tok.type === 'IDENTIFIER') {
+      cls = 'tok-identifier';
+    } else if (tok.type === 'OPERATOR') {
+      cls = 'tok-operator';
+    } else if (tok.type === 'PUNCT') {
+      cls = 'tok-punct';
+    }
+
+    span.className = cls;
+    span.textContent = text;
+    frag.appendChild(span);
+  }
+
+  return frag;
+}
+
+// ---------- UI 与交互 ----------
+const $ = (s) => document.querySelector(s);
+const state = {
+  mode: 'format',
+  keywordCase: 'upper',
+  commaNewline: true,
+  dialect: 'generic'
+};
+
+let debounceTimer;
+function scheduleFormat() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(runFormat, 300);
+}
+
+function runFormat() {
+  const raw = $('#input').value;
+  const tokens = tokenize(raw, state.dialect);
+  const formatted = formatSql(tokens, {
+    compress: state.mode === 'compress',
+    keywordCase: state.keywordCase,
+    commaNewline: state.commaNewline
+  });
+
+  const outCode = $('#outputCode');
+  outCode.innerHTML = '';
+
+  // 压缩模式下着色区显示原始 token，格式化模式下对排版结果重新 tokenize 着色
+  if (state.mode === 'compress') {
+    outCode.appendChild(renderColored(tokens, { keywordCase: state.keywordCase }));
+  } else {
+    const fmtTokens = tokenize(formatted, state.dialect);
+    outCode.appendChild(renderColored(fmtTokens, { keywordCase: state.keywordCase }));
+  }
+
+  updateStats(raw, formatted);
+  $('#copyBtn').disabled = !formatted;
+  $('#downloadBtn').disabled = !formatted;
+}
+
+function updateStats(input, output) {
+  $('#inLines').textContent = (input.match(/\n/g) || []).length + (input ? 1 : 0);
+  $('#inChars').textContent = input.length;
+  $('#outLines').textContent = (output.match(/\n/g) || []).length + (output ? 1 : 0);
+  $('#outChars').textContent = output.length;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  document.body.removeChild(ta);
+  return ok;
+}
+
+let toastTimer;
+function showToast(msg, ok) {
+  const t = $('#toast');
+  const icon = ok
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+  t.innerHTML = icon + '<span>' + msg + '</span>';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+function getOutputText() {
+  return $('#outputCode').textContent || '';
+}
+
+function setActiveSeg(group, value) {
+  document.querySelectorAll(group + ' button').forEach(b => {
+    b.classList.toggle('active', b.dataset[valueAttr(group)] === value);
+  });
+}
+
+function valueAttr(group) {
+  if (group === '#modeSeg') return 'mode';
+  if (group === '#caseSeg') return 'case';
+  if (group === '#commaSeg') return 'comma';
+  if (group === '#dialectSeg') return 'dialect';
+  return '';
+}
+
+// ---------- 示例 SQL ----------
+const SAMPLE_SQL = `/* 用户订单统计示例 */
+SELECT u.user_id, u.name, COUNT(o.order_id) AS order_count, SUM(o.amount) AS total_amount
+FROM users u
+LEFT JOIN orders o ON u.user_id = o.user_id AND o.status = 'paid'
+WHERE u.created_at >= '2024-01-01'
+  AND u.name LIKE '王%'
+  AND EXISTS (
+    SELECT 1
+    FROM order_items oi
+    WHERE oi.order_id = o.order_id
+      AND oi.price > 100
+  )
+GROUP BY u.user_id, u.name
+HAVING COUNT(o.order_id) > 0
+ORDER BY total_amount DESC
+LIMIT 20 OFFSET 0;`;
+
+// ---------- 事件绑定 ----------
+$('#input').addEventListener('input', scheduleFormat);
+
+$('#sampleBtn').addEventListener('click', () => {
+  $('#input').value = SAMPLE_SQL;
+  runFormat();
+  showToast('已填入示例 SQL');
+});
+
+$('#clearBtn').addEventListener('click', () => {
+  $('#input').value = '';
+  runFormat();
+  showToast('已清空');
+});
+
+$('#copyBtn').addEventListener('click', async () => {
+  const text = getOutputText();
+  if (!text) return;
+  if (await copyText(text)) showToast('已复制结果');
+  else showToast('复制失败', false);
+});
+
+$('#downloadBtn').addEventListener('click', () => {
+  const text = getOutputText();
+  if (!text) return;
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'formatted.sql';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast('已下载 formatted.sql');
+});
+
+function bindSeg(group, key, callback) {
+  document.querySelectorAll(group + ' button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state[key] = btn.dataset[valueAttr(group)];
+      setActiveSeg(group, state[key]);
+      if (key === 'commaNewline') state[key] = state[key] === 'on';
+      if (callback) callback();
+      runFormat();
+    });
+  });
+}
+
+bindSeg('#modeSeg', 'mode', () => {
+  $('#commaSeg').style.opacity = state.mode === 'compress' ? '0.4' : '1';
+  $('#commaSeg').style.pointerEvents = state.mode === 'compress' ? 'none' : 'auto';
+});
+bindSeg('#caseSeg', 'keywordCase');
+bindSeg('#commaSeg', 'commaNewline');
+bindSeg('#dialectSeg', 'dialect', () => {
+  const hint = {
+    generic: '通用 SQL，标识符可用双引号或反引号',
+    mysql: 'MySQL 方言，标识符推荐反引号 `id`',
+    postgresql: 'PostgreSQL 方言，标识符推荐双引号 "id"'
+  }[state.dialect];
+  $('#dialectHint').textContent = hint;
+});
+
+// 初始化分段控件状态
+state.commaNewline = true;
+setActiveSeg('#modeSeg', state.mode);
+setActiveSeg('#caseSeg', state.keywordCase);
+setActiveSeg('#commaSeg', 'on');
+setActiveSeg('#dialectSeg', state.dialect);
+$('#dialectHint').textContent = {
+  generic: '通用 SQL，标识符可用双引号或反引号',
+  mysql: 'MySQL 方言，标识符推荐反引号 `id`',
+  postgresql: 'PostgreSQL 方言，标识符推荐双引号 "id"'
+}[state.dialect];
+
+// ---------- 主题切换 ----------
+const themeBtn = $('#themeBtn');
+const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+function setTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
+  themeBtn.innerHTML = dark ? SUN : MOON;
+  themeBtn.title = dark ? '切换到浅色' : '切换到深色';
+  try { localStorage.setItem('sql-theme', dark ? 'dark' : 'light'); } catch {}
+}
+themeBtn.addEventListener('click', () => setTheme(!document.documentElement.classList.contains('dark')));
+try {
+  const saved = localStorage.getItem('sql-theme');
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  setTheme(saved ? saved === 'dark' : prefersDark);
+} catch { setTheme(false); }
+
+// 默认填入示例
+$('#input').value = SAMPLE_SQL;
+runFormat();
+</script>
+</body>
+</html>
