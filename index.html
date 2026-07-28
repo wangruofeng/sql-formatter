@@ -534,17 +534,6 @@ function formatSql(tokens, options) {
     lineTokens.push(text);
   }
 
-  function displayKeyword(tok) {
-    if (keywordCase === 'upper') return tok.upper;
-    if (keywordCase === 'lower') return tok.upper.toLowerCase();
-    return tok.text;
-  }
-
-  function displayToken(tok) {
-    if (tok.type === 'KEYWORD') return displayKeyword(tok);
-    return tok.text;
-  }
-
   function enterWhereOn(indent) {
     whereOnStack.push(whereOnBaseIndent);
     inWhereOn = true;
@@ -560,6 +549,30 @@ function formatSql(tokens, options) {
     }
   }
 
+  // 读取函数调用的 (...) 并合并为单行，支持嵌套括号
+  function readInlineParens(startIdx) {
+    let depth = 0;
+    let innerStart = -1;
+    let i = startIdx;
+    while (i < tokens.length) {
+      const t = tokens[i];
+      if (t.text === '(') {
+        depth++;
+        if (depth === 1) { i++; innerStart = i; continue; }
+      }
+      if (t.text === ')') {
+        depth--;
+        if (depth === 0) {
+          const innerText = inlineJoin(tokens, innerStart, i, keywordCase);
+          return { text: '(' + innerText + ')', nextIdx: i + 1 };
+        }
+      }
+      i++;
+    }
+    // 未找到匹配右括号，按原样返回剩余内容
+    return { text: '(', nextIdx: startIdx + 1 };
+  }
+
   for (let idx = 0; idx < tokens.length; idx++) {
     const tok = tokens[idx];
 
@@ -572,7 +585,7 @@ function formatSql(tokens, options) {
     }
 
     const upper = tok.upper;
-    const text = displayToken(tok);
+    const text = tok.type === 'KEYWORD' ? displayKeyword(tok, keywordCase) : tok.text;
     const isMain = tok.type === 'KEYWORD' && MAIN_KEYWORDS.has(upper);
     const isAndOr = tok.type === 'KEYWORD' && (upper === 'AND' || upper === 'OR');
     const isComma = tok.text === ',';
@@ -632,10 +645,15 @@ function formatSql(tokens, options) {
       continue;
     }
 
-    // 点号 / PostgreSQL 类型转换符紧靠前一个 token，不额外加空格
+    // 点号 / PostgreSQL 类型转换符：前后不加空格，并把下一个 token 紧贴其后
     if (tok.text === '.' || tok.text === '::') {
       if (lineTokens.length > 0) {
         lineTokens[lineTokens.length - 1] += text;
+        const nextTok = tokens[idx + 1];
+        if (nextTok && nextTok.type !== 'WHITESPACE' && nextTok.type !== 'COMMENT') {
+          lineTokens[lineTokens.length - 1] += (nextTok.type === 'KEYWORD' ? displayKeyword(nextTok, keywordCase) : nextTok.text);
+          idx++;
+        }
       } else {
         addText(text);
       }
@@ -649,11 +667,18 @@ function formatSql(tokens, options) {
         (prev.type === 'KEYWORD' && FUNCTION_KEYWORDS.has(prev.upper) && !MAIN_KEYWORDS.has(prev.upper))
       );
       if (isFuncCall) {
-        addText(text);
+        // 函数调用：funcname(...) 整体单行不换行
+        const funcName = prev.type === 'KEYWORD' ? displayKeyword(prev, keywordCase) : prev.text;
+        if (lineTokens.length > 0 && lineTokens[lineTokens.length - 1].toUpperCase() === prev.upper) {
+          lineTokens.pop();
+        }
+        const inline = readInlineParens(idx);
+        lineTokens.push(funcName + inline.text);
+        idx = inline.nextIdx - 1;
       } else {
         addText(text);
-        parenStack.push(baseIndent);  // 先保存旧缩进
-        baseIndent += 4;
+        parenStack.push(baseIndent);  // 保存旧缩进
+        baseIndent = lineIndent + 4;  // 以当前行缩进为基准再缩进 +4
         startLine(baseIndent);
       }
       continue;
@@ -689,29 +714,7 @@ function formatSql(tokens, options) {
 // ---------- 压缩模式 ----------
 function compressTokens(tokens, options) {
   const keywordCase = options.keywordCase || 'upper';
-  const parts = [];
-  let prev = null;
-
-  for (const tok of tokens) {
-    if (tok.type === 'WHITESPACE') continue;
-
-    let text = tok.type === 'KEYWORD' ? displayKeyword(tok, keywordCase) : tok.text;
-
-    if (parts.length === 0) {
-      parts.push(text);
-    } else {
-      const prevText = parts[parts.length - 1];
-      const noSpace = (
-        text === ',' || text === ')' ||
-        prevText === '(' ||
-        (tok.type === 'OPERATOR' && prevText === '(')
-      );
-      parts.push(noSpace ? '' : ' ');
-      parts.push(text);
-    }
-  }
-
-  let flat = parts.join('');
+  const flat = inlineJoin(tokens, 0, tokens.length, keywordCase);
   // 按语句拆成单行
   const statements = flat.split(';').map(s => s.trim()).filter(Boolean);
   let result = statements.join(';\n');
@@ -723,6 +726,59 @@ function displayKeyword(tok, keywordCase) {
   if (keywordCase === 'upper') return tok.upper;
   if (keywordCase === 'lower') return tok.upper.toLowerCase();
   return tok.text;
+}
+
+// 将一段 token 合并为单行文本，处理点号、逗号、括号间距
+function inlineJoin(tokens, start, end, keywordCase) {
+  const parts = [];
+  const partSources = []; // 每个 part 对应的最后一个原始 token 索引
+  for (let i = start; i < end; i++) {
+    const tok = tokens[i];
+    if (tok.type === 'WHITESPACE') continue;
+
+    if (tok.text === '.') {
+      if (parts.length > 0) {
+        parts[parts.length - 1] += '.';
+        const nextTok = tokens[i + 1];
+        if (nextTok && nextTok.type !== 'WHITESPACE' && nextTok.type !== 'COMMENT') {
+          parts[parts.length - 1] += (nextTok.type === 'KEYWORD' ? displayKeyword(nextTok, keywordCase) : nextTok.text);
+          partSources[parts.length - 1] = i + 1;
+          i++;
+        }
+      } else {
+        parts.push('.');
+        partSources.push(i);
+      }
+      continue;
+    }
+
+    parts.push(tok.type === 'KEYWORD' ? displayKeyword(tok, keywordCase) : tok.text);
+    partSources.push(i);
+  }
+
+  let out = '';
+  for (let j = 0; j < parts.length; j++) {
+    const p = parts[j];
+    const prev = parts[j - 1];
+    if (j === 0) {
+      out = p;
+    } else {
+      const curTok = tokens[partSources[j]];
+      const prevTok = tokens[partSources[j - 1]];
+      const isFuncCallOpen = curTok.text === '(' && prevTok && (
+        prevTok.type === 'IDENTIFIER' ||
+        (prevTok.type === 'KEYWORD' && FUNCTION_KEYWORDS.has(prevTok.upper))
+      );
+      const noSpace = (
+        p === ')' || p === ',' ||
+        prev === '(' ||
+        isFuncCallOpen
+      );
+      out += noSpace ? '' : ' ';
+      out += p;
+    }
+  }
+  return out;
 }
 
 // ---------- 语法着色渲染 ----------
